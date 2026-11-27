@@ -43,7 +43,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
@@ -146,7 +145,7 @@ fun LoginScreen(vm: AppVm) {
             .fillMaxSize()
             // clay 的纸面是渐变，其他主题是纯色 —— 统一走 bgBrush 兜底
             .then(
-                if (p.bgBrush != null) Modifier.background(p.bgBrush!!)
+                if (p.bgBrush != null) Modifier.background(p.bgBrush)
                 else Modifier.background(p.bg)
             )
             .statusBarsPadding()
@@ -349,7 +348,7 @@ fun LoginScreen(vm: AppVm) {
 private fun LoginCard(p: Palette, content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(p.radiusCard)
     var m = Modifier.fillMaxWidth().clip(shape)
-    m = if (p.cardBrush != null) m.background(p.cardBrush!!, shape) else m.background(p.card, shape)
+    m = if (p.cardBrush != null) m.background(p.cardBrush, shape) else m.background(p.card, shape)
     if (p.border != Color.Transparent) m = m.border(1.dp, p.border, shape)
     Column(m.padding(horizontal = 18.dp, vertical = 18.dp)) { content() }
 }

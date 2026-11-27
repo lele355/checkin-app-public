@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import cn.anlele.checkin.AppVm
 import cn.anlele.checkin.data.AnnivCardDto
 import cn.anlele.checkin.data.ApiException
@@ -196,7 +197,7 @@ fun DashboardScreen(vm: AppVm, me: MeDto, go: (String) -> Unit) {
                                 // 看过就记下时间，下次不再重复提示
                                 if (newBoard > 0) {
                                     boardSeenAt = System.currentTimeMillis()
-                                    prefs.edit().putLong("board_seen_at", boardSeenAt).apply()
+                                    prefs.edit { putLong("board_seen_at", boardSeenAt) }
                                     go("board")
                                 } else {
                                     go("email")
@@ -483,7 +484,7 @@ private fun DashCard(
                 )
                 FoldButton(folded) {
                     folded = !folded
-                    foldPrefs.edit().putBoolean("fold_$title", folded).apply()
+                    foldPrefs.edit { putBoolean("fold_$title", folded) }
                 }
                 if (onTogglePin != null) PinButton(pinned, onTogglePin)
             }

@@ -1271,3 +1271,42 @@ data class HealthWeightItem(
 
 @Serializable
 data class HealthWeightWrap(val items: List<HealthWeightItem> = emptyList())
+
+// ---------- API 密钥（MCP / 外部集成，2026-11-27） ----------
+
+@Serializable
+data class ApiKeyItem(
+    val id: Int = 0,
+    val name: String = "",
+    val access: String = "read",
+    val isAdmin: Boolean = false,
+    val modules: List<String> = emptyList(),
+    val moduleLabels: List<String> = emptyList(),
+    val createdAt: String = "",
+    val lastUsedAt: String = "",
+    val revoked: Boolean = false,
+)
+
+@Serializable
+data class KeyScopePerm(val code: String = "", val label: String = "", val sensitive: Boolean = false)
+
+@Serializable
+data class KeyScopeGroup(val label: String = "", val perms: List<KeyScopePerm> = emptyList())
+
+@Serializable
+data class ApiKeysWrap(
+    val items: List<ApiKeyItem> = emptyList(),
+    val scopeGroups: List<KeyScopeGroup> = emptyList(),
+    val canAdmin: Boolean = false,
+)
+
+@Serializable
+data class ApiKeyCreateReq(
+    val name: String,
+    val access: String = "read",
+    val modules: List<String> = emptyList(),
+    val isAdmin: Boolean = false,
+)
+
+@Serializable
+data class ApiKeyCreated(val key: String = "", val id: Int = 0, val name: String = "")

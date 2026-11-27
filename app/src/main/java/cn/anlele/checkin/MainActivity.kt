@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -77,7 +76,6 @@ fun AppRoot(vm: AppVm) {
 private fun SystemBars(dark: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
-    val p = palette
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         val c = WindowCompat.getInsetsController(window, view)

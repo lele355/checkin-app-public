@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import cn.anlele.checkin.AppVm
 import cn.anlele.checkin.data.Beian
 import cn.anlele.checkin.data.Repo
@@ -283,7 +284,7 @@ private fun openAppNotificationSettings(ctx: android.content.Context) {
         runCatching {
             ctx.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                    .setData(Uri.parse("package:${ctx.packageName}"))
+                    .setData("package:${ctx.packageName}".toUri())
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )
         }

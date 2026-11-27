@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.core.net.toUri
 
 /**
  * 本机「权限体检」：把系统层面决定通知能不能响的四件事查一遍。
@@ -80,14 +81,14 @@ object PermCheck {
             openAppDetails(ctx); return
         }
         safeStart(ctx, Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
-            data = Uri.parse("package:${ctx.packageName}")
+            data = "package:${ctx.packageName}".toUri()
         })
     }
 
     fun openBattery(ctx: Context) {
         // 优先直接弹「忽略电池优化」确认框；部分 ROM 不认这种 intent，回退到列表页
         val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-            data = Uri.parse("package:${ctx.packageName}")
+            data = "package:${ctx.packageName}".toUri()
         }
         if (!safeStart(ctx, direct)) {
             safeStart(ctx, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
@@ -96,7 +97,7 @@ object PermCheck {
 
     fun openAppDetails(ctx: Context) {
         safeStart(ctx, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:${ctx.packageName}")
+            data = "package:${ctx.packageName}".toUri()
         })
     }
 

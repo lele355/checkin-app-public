@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import cn.anlele.checkin.AppVm
 import cn.anlele.checkin.data.ApiException
 import cn.anlele.checkin.data.CategorySumDto
@@ -390,11 +391,11 @@ fun ExpensesScreen(vm: AppVm) {
                             },
                             onPie = {
                                 catPie = it
-                                uiPrefs.edit().putBoolean("cat_pie", it).apply()
+                                uiPrefs.edit { putBoolean("cat_pie", it) }
                             },
                             onCollapsed = {
                                 catCollapsed = it
-                                uiPrefs.edit().putBoolean("cat_collapsed", it).apply()
+                                uiPrefs.edit { putBoolean("cat_collapsed", it) }
                             },
                         )
                     }

@@ -48,6 +48,16 @@ import cn.anlele.checkin.ui.theme.palette
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+/// ---- 多绑定同日聚合：取最大而不是求和 ----
+// 同一个人可能绑了多个设备，同一字段会被各绑定各存一份（实测两个绑定步数完全相同）。
+// 求和会把 8234 步算成 16468，所以统一取当天最大值。
+private fun Iterable<HealthDailyItem>.pickInt(sel: (HealthDailyItem) -> Int): Int =
+    maxOfOrNull(sel) ?: 0
+
+private fun Iterable<HealthDailyItem>.pickDbl(sel: (HealthDailyItem) -> Double): Double =
+    maxOfOrNull(sel) ?: 0.0
+
+
 /**
  * 健康主页：模块卡（步数/睡眠/心率/血氧/压力/体重）→ 点进二级详情。
  * 数据口径：日汇总 + 小时聚合；原始逐点留 bridge。
@@ -55,7 +65,6 @@ import java.time.LocalDate
 @Composable
 fun HealthScreen(vm: AppVm) {
     val p = palette
-    val scope = rememberCoroutineScope()
     var bindings by remember { mutableStateOf<List<HealthBindingDto>>(emptyList()) }
     var daily by remember { mutableStateOf<List<HealthDailyItem>>(emptyList()) }
     var filter by remember { mutableStateOf(0) }
@@ -141,8 +150,8 @@ fun HealthScreen(vm: AppVm) {
 
         // ---- 模块卡（两列）----
         val todayRows = byDate[today] ?: emptyList()
-        val steps = todayRows.sumOf { it.steps }
-        val sleep = todayRows.sumOf { it.sleepMinutes }
+        val steps = todayRows.pickInt { it.steps }
+        val sleep = todayRows.pickInt { it.sleepMinutes }
         val hr = todayRows.filter { it.hrAvg > 0 }.map { it.hrAvg }.average().takeIf { !it.isNaN() } ?: 0.0
         val spo2 = todayRows.filter { it.spo2Avg > 0 }.map { it.spo2Avg }.average().takeIf { !it.isNaN() } ?: 0.0
         val stress = todayRows.filter { it.stressAvg > 0 }.map { it.stressAvg }.average().takeIf { !it.isNaN() } ?: 0.0
@@ -174,12 +183,12 @@ fun HealthScreen(vm: AppVm) {
                     Text("近 7 天", fontSize = 12.5.sp, color = p.textSub)
                     Spacer(Modifier.height(8.dp))
                     val days7 = (6 downTo 0).map { LocalDate.now().minusDays(it.toLong()) }
-                    val maxSteps = days7.maxOf { d -> (byDate[d.toString()] ?: emptyList()).sumOf { it.steps } }.coerceAtLeast(1)
-                    val maxSleep = days7.maxOf { d -> (byDate[d.toString()] ?: emptyList()).sumOf { it.sleepMinutes } }.coerceAtLeast(1)
+                    val maxSteps = days7.maxOf { d -> (byDate[d.toString()] ?: emptyList()).pickInt { it.steps } }.coerceAtLeast(1)
+                    val maxSleep = days7.maxOf { d -> (byDate[d.toString()] ?: emptyList()).pickInt { it.sleepMinutes } }.coerceAtLeast(1)
                     days7.forEach { day ->
                         val rs = byDate[day.toString()] ?: emptyList()
-                        val s = rs.sumOf { it.steps }
-                        val sl = rs.sumOf { it.sleepMinutes }
+                        val s = rs.pickInt { it.steps }
+                        val sl = rs.pickInt { it.sleepMinutes }
                         val hr = rs.filter { it.hrAvg > 0 }.map { it.hrAvg }.average().takeIf { !it.isNaN() }
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 5.dp),
@@ -258,10 +267,10 @@ private fun HealthDetail(
             "steps" -> {
                 // 今日大卡：突出当天
                 val t = (byDate[today] ?: emptyList())
-                val tSteps = t.sumOf { it.steps }
-                val tDist = t.sumOf { it.distanceM }
-                val tKcal = t.sumOf { it.caloriesActive }
-                val tAct = t.sumOf { it.activityMinutes }
+                val tSteps = t.pickInt { it.steps }
+                val tDist = t.pickDbl { it.distanceM }
+                val tKcal = t.pickDbl { it.caloriesActive }
+                val tAct = t.pickInt { it.activityMinutes }
                 item {
                     AppCard(Modifier.fillMaxWidth(), PaddingValues(horizontal = 18.dp, vertical = 16.dp)) {
                         Column {
@@ -291,9 +300,9 @@ private fun HealthDetail(
                             Spacer(Modifier.height(6.dp))
                             days.reversed().forEach { day ->
                                 val rs = byDate[day.toString()] ?: emptyList()
-                                val s = rs.sumOf { it.steps }
-                                val km = rs.sumOf { it.distanceM } / 1000.0
-                                val kcal = rs.sumOf { it.caloriesActive }.toInt()
+                                val s = rs.pickInt { it.steps }
+                                val km = rs.pickDbl { it.distanceM } / 1000.0
+                                val kcal = rs.pickDbl { it.caloriesActive }.toInt()
                                 Row(
                                     Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -303,7 +312,7 @@ private fun HealthDetail(
                                         fontSize = 11.sp, color = p.textWeak, modifier = Modifier.width(46.dp),
                                     )
                                     // 细进度条：按当期最大值
-                                    val maxS = days.maxOf { dd -> (byDate[dd.toString()] ?: emptyList()).sumOf { it.steps } }.coerceAtLeast(1)
+                                    val maxS = days.maxOf { dd -> (byDate[dd.toString()] ?: emptyList()).pickInt { it.steps } }.coerceAtLeast(1)
                                     Box(
                                         Modifier.weight(1f).height(6.dp)
                                             .clip(RoundedCornerShape(3.dp))
@@ -342,7 +351,7 @@ private fun HealthDetail(
                         Column {
                             Text("昨晚", fontSize = 12.5.sp, color = p.textSub)
                             Spacer(Modifier.height(4.dp))
-                            val mins = t.sumOf { it.sleepMinutes }
+                            val mins = t.pickInt { it.sleepMinutes }
                             val start = t.mapNotNull { it.sleepStart }.firstOrNull()
                             val end = t.mapNotNull { it.sleepEnd }.firstOrNull()
                             Row(verticalAlignment = Alignment.Bottom) {
@@ -356,10 +365,10 @@ private fun HealthDetail(
                                 Text("入睡 $start · 醒来 $end", fontSize = 13.sp, color = p.textSub)
                             }
                             Spacer(Modifier.height(10.dp))
-                            val deep = t.sumOf { it.sleepDeepMin }
-                            val light = t.sumOf { it.sleepLightMin }
-                            val rem = t.sumOf { it.sleepRemMin }
-                            val awake = t.sumOf { it.sleepAwakeMin }
+                            val deep = t.pickInt { it.sleepDeepMin }
+                            val light = t.pickInt { it.sleepLightMin }
+                            val rem = t.pickInt { it.sleepRemMin }
+                            val awake = t.pickInt { it.sleepAwakeMin }
                             Row(Modifier.fillMaxWidth()) {
                                 SmallStat("深睡", (deep / 60).toString(), "时${deep % 60}分", Modifier.weight(1f))
                                 SmallStat("浅睡", (light / 60).toString(), "时${light % 60}分", Modifier.weight(1f))
@@ -391,7 +400,7 @@ private fun HealthDetail(
                                 val rs = byDate[d.toString()] ?: emptyList()
                                 val s = rs.mapNotNull { it.sleepStart }.firstOrNull()
                                 val e = rs.mapNotNull { it.sleepEnd }.firstOrNull()
-                                val mins = rs.sumOf { it.sleepMinutes }
+                                val mins = rs.pickInt { it.sleepMinutes }
                                 Row(
                                     Modifier.fillMaxWidth().padding(vertical = 5.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -536,10 +545,10 @@ private fun HealthDetail(
                             Spacer(Modifier.height(10.dp))
                             days.takeLast(7).forEach { d ->
                                 val rs = byDate[d.toString()] ?: emptyList()
-                                val relaxed = rs.sumOf { it.stressRelaxedMin }
-                                val mild = rs.sumOf { it.stressMildMin }
-                                val moderate = rs.sumOf { it.stressModerateMin }
-                                val severe = rs.sumOf { it.stressSevereMin }
+                                val relaxed = rs.pickInt { it.stressRelaxedMin }
+                                val mild = rs.pickInt { it.stressMildMin }
+                                val moderate = rs.pickInt { it.stressModerateMin }
+                                val severe = rs.pickInt { it.stressSevereMin }
                                 val total = (relaxed + mild + moderate + severe).coerceAtLeast(1)
                                 Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                                     Row {
@@ -582,48 +591,6 @@ private fun HealthDetail(
 }
 
 // ==================== 图表与小件 ====================
-
-/** 近 N 天竖条图：数值标顶、日期标底，末条高亮 */
-@Composable
-private fun HBarChart(values: List<Double>, labels: List<String>, highlightLast: Boolean) {
-    val p = palette
-    val max = (values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
-    Column {
-        Row(
-            Modifier.fillMaxWidth().height(120.dp),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            values.forEachIndexed { i, v ->
-                Column(
-                    Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        if (v > 0) (v / 1000.0).let { String.format("%.1f", it) } else "",
-                        fontSize = 7.5.sp, color = p.textWeak, maxLines = 1,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Box(
-                        Modifier.fillMaxWidth()
-                            .height((4 + 88.0 * v / max).dp)
-                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
-                            .background(if (highlightLast && i == values.lastIndex) p.accent else p.accentSoft),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(3.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            labels.forEach { l ->
-                Text(
-                    l, fontSize = 7.sp, color = p.textWeak, textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f), maxLines = 1,
-                )
-            }
-        }
-    }
-}
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.StageSeg(min: Int, total: Int, color: androidx.compose.ui.graphics.Color) {

@@ -24,8 +24,8 @@ android {
         applicationId = "cn.anlele.checkin"
         minSdk = 24
         targetSdk = 36
-        versionCode = 82
-        versionName = "2.21.0"
+        versionCode = 84
+        versionName = "2.23.0"
         // 接口地址：正式包走线上；调试包走宿主机（模拟器用 10.0.2.2 访问 127.0.0.1）
         buildConfigField("String", "API_BASE", "\"https://example.com/api/v1\"")
     }
@@ -54,6 +54,9 @@ android {
     }
 
     compileOptions {
+        // java.time.* 要 API 26，而 minSdk 是 24 —— 开启脱糖后低版本设备也能用，
+        // 否则 Android 7.x 进健康/心情/排便/情侣页会 NoClassDefFoundError 直接崩。
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -75,6 +78,9 @@ kotlin {
 }
 
 dependencies {
+    // java.time 脱糖运行时（配合 compileOptions.isCoreLibraryDesugaringEnabled）
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+
     val composeBom = platform("androidx.compose:compose-bom:2025.08.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)

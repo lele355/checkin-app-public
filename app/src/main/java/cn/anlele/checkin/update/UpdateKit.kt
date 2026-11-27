@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import cn.anlele.checkin.BuildConfig
 import cn.anlele.checkin.data.Api
 import cn.anlele.checkin.data.VersionDto
@@ -125,14 +126,14 @@ object UpdateKit {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
                 ctx.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${ctx.packageName}".toUri())
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }.onFailure {
                 // 部分 ROM 没有这个页面，退到「应用详情」
                 runCatching {
                     ctx.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}"))
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${ctx.packageName}".toUri())
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }
@@ -154,7 +155,7 @@ object UpdateKit {
     /** 兜底：实在装不了就打开浏览器下，至少别把人卡死在 App 里 */
     fun openInBrowser(ctx: Context, url: String) {
         runCatching {
-            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 }

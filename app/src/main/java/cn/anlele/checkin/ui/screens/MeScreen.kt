@@ -80,6 +80,7 @@ fun MeScreen(
     var passwordEdit by remember { mutableStateOf(false) }
     var logoutAsk by remember { mutableStateOf(false) }
     var profileEdit by remember { mutableStateOf(false) }
+    var keysEdit by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 26.dp),
@@ -161,6 +162,7 @@ fun MeScreen(
                     MeRow("pencil", "个性签名", trailing = sig.ifBlank { "未填写" }) { profileEdit = true }
                     MeRow("pencil", "编辑资料", trailing = null) { profileEdit = true }
                     MeRow("lock", "修改密码", trailing = null) { passwordEdit = true }
+                    MeRow("key", "API 密钥", trailing = "MCP / 外部集成") { keysEdit = true }
                 }
             }
         }
@@ -277,6 +279,13 @@ fun MeScreen(
             danger = true,
             onConfirm = { logoutAsk = false; vm.logout() },
             onDismiss = { logoutAsk = false },
+        )
+    }
+
+    if (keysEdit) {
+        ApiKeySheet(
+            onClose = { keysEdit = false },
+            toast = { vm.toast(it) },
         )
     }
 

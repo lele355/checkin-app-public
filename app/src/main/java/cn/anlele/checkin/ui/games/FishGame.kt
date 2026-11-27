@@ -42,6 +42,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.toColorInt
 import cn.anlele.checkin.data.LeaderboardDto
 import cn.anlele.checkin.data.Repo
 import cn.anlele.checkin.ui.components.PrimaryButton
@@ -251,7 +252,7 @@ fun FishGame(
                         drawRect(Color(0x59000000), topLeft = Offset(size.width / 2f - 36f * sx, 42f * sy), size = androidx.compose.ui.geometry.Size(72f * sx, 22f * sy))
                         drawIntoCanvas { c ->
                             val paint = android.graphics.Paint().apply {
-                                color = android.graphics.Color.parseColor("#FFEE58")
+                                color = "#FFEE58".toColorInt()
                                 textSize = 15f * sy
                                 typeface = android.graphics.Typeface.DEFAULT_BOLD
                                 isAntiAlias = true

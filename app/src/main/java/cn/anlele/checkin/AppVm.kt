@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import cn.anlele.checkin.data.Api
@@ -63,22 +64,22 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** 自动检查更新（设置页可关，默认开） */
     var autoUpdateCheck: Boolean
         get() = health.getBoolean("auto_update", true)
-        set(v) { health.edit().putBoolean("auto_update", v).apply() }
+        set(v) { health.edit { putBoolean("auto_update", v) } }
 
     /** 上次自动检查更新的时间戳（毫秒）。用来做「每天最多一次」 */
     var lastUpdateCheck: Long
         get() = health.getLong("last_update_check", 0L)
-        set(v) { health.edit().putLong("last_update_check", v).apply() }
+        set(v) { health.edit { putLong("last_update_check", v) } }
 
     /** 是否已经主动请求过通知权限（首次进 App 问一次，之后不再骚扰） */
     var permAsked: Boolean
         get() = health.getBoolean("perm_asked", false)
-        set(v) { health.edit().putBoolean("perm_asked", v).apply() }
+        set(v) { health.edit { putBoolean("perm_asked", v) } }
 
     /** 顶部权限提醒被忽略到什么时候（毫秒）。忽略后 7 天内不再顶 */
     var permSnoozeUntil: Long
         get() = health.getLong("perm_snooze_until", 0L)
-        set(v) { health.edit().putLong("perm_snooze_until", v).apply() }
+        set(v) { health.edit { putLong("perm_snooze_until", v) } }
 
     /** 通知点进来要跳的页面（由 MainActivity 从 intent 写入，MainShell 消费） */
     var pendingRoute: String? by mutableStateOf(null)
@@ -314,13 +315,13 @@ class AppVm(app: Application) : AndroidViewModel(app) {
     /** 保存侧栏顺序：只存 code 顺序串，去重保序。 */
     fun setNavOrder(username: String, order: List<String>) {
         val clean = order.filter { it.isNotBlank() }.distinct()
-        navPrefs.edit().putString("order.$username", clean.joinToString("|")).apply()
+        navPrefs.edit { putString("order.$username", clean.joinToString("|")) }
         navOrders[username] = clean
     }
 
     /** 恢复默认顺序：清掉本机这个账号的排序记录（显隐另走服务端）。 */
     fun resetNavOrder(username: String) {
-        navPrefs.edit().remove("order.$username").apply()
+        navPrefs.edit { remove("order.$username") }
         navOrders[username] = emptyList()
     }
 

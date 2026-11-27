@@ -51,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.edit
 import cn.anlele.checkin.AppVm
 import cn.anlele.checkin.data.CategoryAmountDto
 import cn.anlele.checkin.data.Repo
@@ -91,7 +92,7 @@ fun StatsScreen(vm: AppVm) {
     fun toggleFold(id: String) {
         collapsed.value =
             if (id in collapsed.value) collapsed.value - id else collapsed.value + id
-        uiPrefs.edit().putString("fold", collapsed.value.joinToString(",")).apply()
+        uiPrefs.edit { putString("fold", collapsed.value.joinToString(",")) }
     }
 
     LaunchedEffect(Unit) {

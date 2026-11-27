@@ -116,6 +116,16 @@ object Repo {
     suspend fun changePassword(old: String, new: String): MeDto =
         Api.post<MeWrap>("/me/password", enc(PasswordReq(old, new), PasswordReq.serializer())).user
 
+    // ---------- API 密钥（MCP / 外部集成） ----------
+    suspend fun apiKeys(): ApiKeysWrap = Api.get("/keys")
+
+    suspend fun createApiKey(req: ApiKeyCreateReq): ApiKeyCreated =
+        Api.post("/keys", enc(req, ApiKeyCreateReq.serializer()))
+
+    suspend fun revokeApiKey(id: Int) {
+        Api.exec("POST", "/keys/$id/revoke")
+    }
+
     // ---------- 工作台 ----------
     suspend fun dashboard(): DashboardDto = Api.get("/dashboard")
     suspend fun clearSample(): Int = Api.post<RemovedDto>("/dashboard/clear-sample").removed

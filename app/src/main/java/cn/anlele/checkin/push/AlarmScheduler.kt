@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import androidx.core.content.edit
 import cn.anlele.checkin.MainActivity
 import cn.anlele.checkin.util.Dates
 import java.util.Calendar
@@ -164,12 +165,12 @@ object AlarmScheduler {
             am?.cancel(refreshPi)
             refreshPi.cancel()
         }
-        sp.edit().remove(KEY_KEYS).apply()
+        sp.edit { remove(KEY_KEYS) }
     }
 
     private fun saveKeys(ctx: Context, keys: List<String>) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putStringSet(KEY_KEYS, keys.toSet()).apply()
+            .edit { putStringSet(KEY_KEYS, keys.toSet()) }
     }
 
     fun scheduledCount(ctx: Context): Int =

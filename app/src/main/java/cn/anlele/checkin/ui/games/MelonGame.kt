@@ -26,13 +26,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -51,10 +49,8 @@ import cn.anlele.checkin.ui.theme.palette
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -89,11 +85,11 @@ fun MelonGame(
                 val gx = e.values[0]; val gy = e.values[1]; val gz = e.values[2]
                 // 倾斜：横向分量映射 -1..1，死区 0.06、限幅 0.45。**取反**（2026-11-01 站主实测方向反了）
                 val tilt = -(gx / 9.81f).coerceIn(-0.45f, 0.45f)
-                engine.tiltX = if (kotlin.math.abs(tilt) < 0.06f) 0f else tilt
+                engine.tiltX = if (abs(tilt) < 0.06f) 0f else tilt
                 // 摇晃：加速度总量突变 > 3.2 m/s² 且冷却 400ms → 打乱堆体
                 val a = sqrt(gx * gx + gy * gy + gz * gz)
                 val now = System.currentTimeMillis()
-                if (kotlin.math.abs(a - 9.81f) > 3.2f && now - lastShake > 400) {
+                if (abs(a - 9.81f) > 3.2f && now - lastShake > 400) {
                     lastShake = now
                     engine.shake(if (engine.tiltX >= 0) 1f else -1f)   // 主方向跟当前倾斜
                 }
@@ -159,11 +155,11 @@ fun MelonGame(
         Spacer(Modifier.height(10.dp))
 
         Box(Modifier.fillMaxWidth().aspectRatio(MelonEngine.W / MelonEngine.H)) {   // 画布=物理比例（360:480），地板下不留死区（2026-11-01 站主定）
-    // 果面图标（icons-ready 同源，D-5 统一图标制式：级色圆子 + 白剪影）
-    val fruitIcons = rememberPieceIcons("melon", listOf(
-        "grape", "cherry", "orange", "lemon", "kiwi", "tomato", "peach", "pineapple", "coconut",
-        "half_watermelon", "watermelon",
-    ))
+            // 果面图标（icons-ready 同源，D-5 统一图标制式：级色圆子 + 白剪影）
+            val fruitIcons = rememberPieceIcons("melon", listOf(
+                "grape", "cherry", "orange", "lemon", "kiwi", "tomato", "peach", "pineapple", "coconut",
+                "half_watermelon", "watermelon",
+            ))
             Canvas(
                 Modifier
                     .fillMaxSize()
