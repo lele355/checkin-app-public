@@ -40,6 +40,19 @@ object UpdateKit {
     fun hasUpdate(remote: VersionDto): Boolean = remote.versionCode > BuildConfig.VERSION_CODE
 
     /**
+     * 版本落后的容忍度（站主 2026-12-02 定）：落后 3 个版本就强制更新、不更不让进。
+     *
+     * 数据结构 / 接口连着变了几轮之后，旧客户端很容易写出对不上号的数据，
+     * 拦在门口比事后修数据便宜得多。网络失败不拦（不能把人锁死），只有确认服务端
+     * 版本确实落后这么多才触发。
+     */
+    const val MAX_LAG = 3
+
+    /** 落后超过容忍度 = 必须更新才能继续用 */
+    fun isTooOld(remote: VersionDto): Boolean =
+        remote.versionCode - BuildConfig.VERSION_CODE >= MAX_LAG
+
+    /**
      * 下载的 URL（服务端给的是 /download/... 相对路径）。
      *
      * 注意别用 Api.absolute —— 那个固定指向线上域名（图片/CDN 用），

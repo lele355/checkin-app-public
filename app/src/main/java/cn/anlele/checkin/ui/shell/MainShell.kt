@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalDrawerSheet
@@ -60,6 +61,8 @@ import cn.anlele.checkin.ui.components.BannerBar
 import cn.anlele.checkin.ui.components.BannerTone
 import cn.anlele.checkin.ui.components.DotBadge
 import cn.anlele.checkin.ui.components.IconBtn
+import cn.anlele.checkin.ui.components.PrimaryButton
+import cn.anlele.checkin.ui.components.SecondaryButton
 import cn.anlele.checkin.ui.icons.AppIcons
 import cn.anlele.checkin.ui.screens.AccountSwitchSheet
 import cn.anlele.checkin.ui.screens.AnniversaryScreen
@@ -144,6 +147,8 @@ fun MainShell(vm: AppVm, me: MeDto) {
     val ctx = LocalContext.current
     var permMissing by remember { mutableStateOf(!NotifyHelper.hasPermission(ctx)) }
     var updateInfo by remember { mutableStateOf<VersionDto?>(null) }
+    /** 版本落后太多（>= MAX_LAG）：必须更新才能继续用，弹窗不可关 */
+    var forceUpdate by remember { mutableStateOf<VersionDto?>(null) }
     var permDismissed by remember { mutableStateOf(false) }
     var updateDismissed by remember { mutableStateOf(false) }
 
@@ -169,13 +174,22 @@ fun MainShell(vm: AppVm, me: MeDto) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    // 自动检查更新：默认每天一次（设置里可关）。失败静默，不打扰。
+    // 版本检查：每次启动都查一次（一个轻请求，两件事共用）。
+    //   1) 落后超过 UpdateKit.MAX_LAG → 强制更新，弹窗不可关 —— 这条不受
+    //      「自动检查更新」开关影响：强更的意义就是拦住旧版本，不能被关掉；
+    //   2) 只是「有新版」→ 顶部提示（默认每天一次，设置里可关）。失败都静默，
+    //      断网不能把人锁死。
     LaunchedEffect(Unit) {
+        val remote = runCatching { Repo.version() }.getOrNull() ?: return@LaunchedEffect
+        if (UpdateKit.isTooOld(remote)) {
+            forceUpdate = remote
+            return@LaunchedEffect
+        }
         if (!vm.autoUpdateCheck) return@LaunchedEffect
         val now = System.currentTimeMillis()
         if (now - vm.lastUpdateCheck < 20L * 3600 * 1000) return@LaunchedEffect
         vm.lastUpdateCheck = now
-        runCatching { Repo.version() }.getOrNull()?.let { if (UpdateKit.hasUpdate(it)) updateInfo = it }
+        if (UpdateKit.hasUpdate(remote)) updateInfo = remote
     }
 
     fun titleOf(code: String): String =
@@ -330,6 +344,33 @@ fun MainShell(vm: AppVm, me: MeDto) {
 
     if (showUpdate) {
         UpdateSheet(vm, onClose = { showUpdate = false })
+    }
+
+    // 版本过旧：不更新就不让进（站主 2026-12-02）。点外面 / 返回键都不关，
+    // 「去更新」走同一个 UpdateSheet；关掉更新弹层会回到这张卡，绕不过去。
+    forceUpdate?.let { info ->
+        AlertDialog(
+            onDismissRequest = { /* 没得商量 */ },
+            containerColor = p.card,
+            titleContentColor = p.text,
+            textContentColor = p.textSub,
+            title = { Text("请更新到新版本", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "当前版本 ${UpdateKit.localName}（${UpdateKit.localCode}）比服务端落后太多，" +
+                        "继续使用可能出现数据异常。更新到 v${info.version} 后才能继续使用。",
+                    fontSize = 13.sp, lineHeight = 19.sp,
+                )
+            },
+            confirmButton = {
+                PrimaryButton("去更新", Modifier.padding(end = 12.dp, bottom = 10.dp)) { showUpdate = true }
+            },
+            dismissButton = {
+                SecondaryButton("浏览器下载", Modifier.padding(start = 4.dp, bottom = 10.dp)) {
+                    UpdateKit.openInBrowser(ctx, UpdateKit.downloadUrl(info))
+                }
+            },
+        )
     }
 
 

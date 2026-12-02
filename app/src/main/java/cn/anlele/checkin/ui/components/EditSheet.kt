@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -29,9 +30,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -41,6 +44,7 @@ import cn.anlele.checkin.ui.theme.LocalPalette
 import cn.anlele.checkin.ui.theme.palette
 import cn.anlele.checkin.ui.theme.popShape
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 通用「弹出卡片」编辑层 —— 对应网页里点「新建/编辑」弹出的那个 dialog。
@@ -63,9 +67,15 @@ fun EditSheet(
 ) {
     val p = palette
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
 
     ModalBottomSheet(
-        onDismissRequest = onClose,
+        onDismissRequest = {
+            onClose()
+            // onClose 不一定真把弹层移除 —— 比如「明文还没复制」的二次确认把它拦下了。
+            // 这时候弹层可能已经被下滑/点遮罩收起，拉回展开，别让用户对着空白点确认。
+            scope.launch { runCatching { sheet.expand() } }
+        },
         sheetState = sheet,
         containerColor = p.card,
         // 浮层外圆角走 radiusPop（与网页 dialog.app-modal 的 --radius-pop 对齐）
@@ -79,7 +89,6 @@ fun EditSheet(
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp)
                 .imePadding()
                 .navigationBarsPadding(),
@@ -100,11 +109,22 @@ fun EditSheet(
                 if (destructive != null) destructive()
             }
             Spacer(Modifier.height(16.dp))
-            // modal 对同心圆角：弹层外框 radiusPop，弹层内输入框组用 radiusIn
-            // （与网页 dialog.app-modal 内 .field 用 --radius-in-modal 同一对公式）。
-            // 用 LocalPalette 覆盖 radiusField，弹层里的 AppField / DateField 自动跟随，页面上的仍是 radiusField。
-            CompositionLocalProvider(LocalPalette provides p.copy(radiusField = p.radiusIn)) {
-                content()
+            // 内容区限高 + 内滚：以前整列外滚，长表单会把弹层一直顶到状态栏底下
+            // （站主 2026-12-02 反馈「弹窗顶的太高」）——现在内容再长也留一块天，
+            // 底部按钮固定不动，不用滚到底才够得着。
+            val maxBody = LocalConfiguration.current.screenHeightDp.dp * 0.62f
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxBody)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                // modal 对同心圆角：弹层外框 radiusPop，弹层内输入框组用 radiusIn
+                // （与网页 dialog.app-modal 内 .field 用 --radius-in-modal 同一对公式）。
+                // 用 LocalPalette 覆盖 radiusField，弹层里的 AppField / DateField 自动跟随，页面上的仍是 radiusField。
+                CompositionLocalProvider(LocalPalette provides p.copy(radiusField = p.radiusIn)) {
+                    content()
+                }
             }
             if (onSave != null) {
                 Spacer(Modifier.height(20.dp))

@@ -44,6 +44,7 @@ import cn.anlele.checkin.data.ApiKeyCreated
 import cn.anlele.checkin.data.ApiKeysWrap
 import cn.anlele.checkin.data.Repo
 import cn.anlele.checkin.ui.components.AppField
+import cn.anlele.checkin.ui.components.ConfirmDialog
 import cn.anlele.checkin.ui.components.EditSheet
 import cn.anlele.checkin.ui.components.PrimaryButton
 import cn.anlele.checkin.ui.components.SecondaryButton
@@ -113,6 +114,18 @@ fun ApiKeySheet(
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var freshKey by remember { mutableStateOf<ApiKeyCreated?>(null) }
+    /** 这枚 Key 的明文复制过没有 —— 没复制就离开要先问一句 */
+    var copied by remember { mutableStateOf(false) }
+    /** 待执行的「离开」动作（确认对话框放行后跑） */
+    var pendingLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    /**
+     * 离开「生成成功」的守门：明文只显示一次，误触关闭（点遮罩 / 返回 / 完成）就再也看不到了。
+     * 复制过才放行；没复制就先弹一次确认（站主 2026-12-02 反馈）。
+     */
+    fun leave(action: () -> Unit) {
+        if (step == STEP_DONE && !copied) pendingLeave = action else action()
+    }
 
     suspend fun reload() {
         try {
@@ -146,6 +159,7 @@ fun ApiKeySheet(
                         isAdmin = adminKey,
                     )
                 )
+                copied = false
                 step = STEP_DONE
                 toast("Key 已生成，明文只显示这一次")
             } catch (e: ApiException) {
@@ -164,7 +178,7 @@ fun ApiKeySheet(
             STEP_DONE -> "生成成功"
             else -> "API 密钥"
         },
-        onClose = onClose,
+        onClose = { leave(onClose) },
         // 表单里能退回列表；「生成成功」不给返回 —— 明文只显示一次，退回去就再也看不到
         onBack = if (step == STEP_FORM) {
             { step = STEP_LIST; error = null }
@@ -178,13 +192,14 @@ fun ApiKeySheet(
                 fresh = freshKey,
                 clipboard = clipboard,
                 toast = toast,
-                onAgain = {
+                onCopied = { copied = true },
+                onAgain = { leave {
                     freshKey = null
                     name = ""
                     error = null
                     step = STEP_FORM
-                },
-                onDone = onClose,
+                } },
+                onDone = { leave(onClose) },
             )
 
             STEP_FORM -> KeyForm(
@@ -220,6 +235,18 @@ fun ApiKeySheet(
                 },
             )
         }
+    }
+
+    // 明文没复制就想走：先问一句（点遮罩 / 返回 / 完成 / 再生成一枚都算「走」）
+    pendingLeave?.let { act ->
+        ConfirmDialog(
+            title = "明文还没复制",
+            message = "这枚 Key 只显示这一次，离开后就再也看不到了。",
+            confirmText = "仍然离开",
+            danger = true,
+            onConfirm = { pendingLeave = null; act() },
+            onDismiss = { pendingLeave = null },
+        )
     }
 }
 
@@ -334,16 +361,45 @@ private fun KeyForm(
     }
     Spacer(Modifier.height(12.dp))
 
-    // 数据范围：按模块分组的芯片多选 —— 旧版一行一个 checkbox，勾一轮要滚好几屏
-    wrap?.scopeGroups.orEmpty().forEach { g ->
+    // 数据范围：全部芯片平铺多列。旧版按「组标题一行 + 芯片一行」排，可大多数模块
+    // 只有一项权限，组名和芯片文字还一模一样 —— 一行就一项、占两行高度
+    // （站主 2026-12-02 反馈）。分组信息已经在芯片文字里了，敏感项单独一块就够。
+    val allPerms = wrap?.scopeGroups.orEmpty().flatMap { it.perms }
+    val normalPerms = allPerms.filter { !it.sensitive }
+    val sensPerms = allPerms.filter { it.sensitive }
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "数据范围",
+            fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            "${allPerms.count { picked.contains(it.code) || adminKey }} / ${allPerms.size}",
+            fontSize = 10.5.sp, color = p.textWeak,
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        normalPerms.forEach { perm ->
+            PickChip(perm.label, picked.contains(perm.code) || adminKey, enabled = !adminKey) { onToggle(perm.code) }
+        }
+    }
+
+    if (sensPerms.isNotEmpty()) {
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                g.label,
+                "敏感数据",
                 fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "${g.perms.count { picked.contains(it.code) || adminKey }} / ${g.perms.size}",
+                "${sensPerms.count { picked.contains(it.code) || adminKey }} / ${sensPerms.size}",
                 fontSize = 10.5.sp, color = p.textWeak,
             )
         }
@@ -353,12 +409,10 @@ private fun KeyForm(
             verticalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            g.perms.forEach { perm ->
-                val checked = picked.contains(perm.code) || adminKey
-                PickChip(perm.label, checked, enabled = !adminKey) { onToggle(perm.code) }
+            sensPerms.forEach { perm ->
+                PickChip(perm.label, picked.contains(perm.code) || adminKey, enabled = !adminKey) { onToggle(perm.code) }
             }
         }
-        Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -394,6 +448,7 @@ private fun KeyDone(
     fresh: ApiKeyCreated?,
     clipboard: ClipboardManager,
     toast: (String) -> Unit,
+    onCopied: () -> Unit,
     onAgain: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -421,6 +476,7 @@ private fun KeyDone(
             .background(p.card, chipShape())
             .clickable {
                 clipboard.setText(AnnotatedString(key))
+                onCopied()
                 toast("已复制 Key")
             }
             .padding(12.dp),
@@ -430,10 +486,12 @@ private fun KeyDone(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SecondaryButton("复制 Key", Modifier.weight(1f)) {
             clipboard.setText(AnnotatedString(key))
+            onCopied()
             toast("已复制 Key")
         }
         PrimaryButton("复制给 AI", Modifier.weight(1.3f)) {
             clipboard.setText(AnnotatedString(mcpGuide(key)))
+            onCopied()
             toast("整段配置已复制，粘给 AI 就能接上")
         }
     }
@@ -476,4 +534,5 @@ private fun ChipToggle(text: String, selected: Boolean, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     )
+
 }
