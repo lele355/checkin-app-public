@@ -374,12 +374,17 @@ fun SkeletonCard(height: Dp = 88.dp, modifier: Modifier = Modifier) {
 // ---------------- 徽标 / 分隔 ----------------
 
 @Composable
-fun AppChip(text: String, selected: Boolean = false, onClick: (() -> Unit)? = null) {
+fun AppChip(
+    text: String,
+    selected: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     val p = palette
     val bg = if (selected) p.accent else p.cardSoft
     val fg = if (selected) p.onAccent else p.textSub
     Box(
-        Modifier
+        modifier
             .clip(chipShape())
             .background(bg)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)

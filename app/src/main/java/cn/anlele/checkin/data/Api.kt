@@ -131,6 +131,42 @@ object Api {
         raw(method, path, body)
     }
 
+    /**
+     * 流式下载到文件（题库包用，2026-12-02）。
+     * 不走 raw()：题库包是二进制，且要边下边报进度。仍然沿用同一个 client 与 token。
+     */
+    suspend fun download(path: String, dest: File, onProgress: (done: Long, total: Long) -> Unit): Long =
+        withContext(Dispatchers.IO) {
+            val builder = Request.Builder().url(absolute(path))
+            token?.let { builder.header("Authorization", "Bearer $it") }
+            val resp = try {
+                client.newCall(builder.get().build()).execute()
+            } catch (e: Exception) {
+                throw OfflineException()
+            }
+            resp.use { r ->
+                if (r.code == 401) throw ApiException(401, "登录已过期，请重新登录")
+                if (!r.isSuccessful) throw ApiException(r.code, "下载失败（${r.code}）")
+                val body = r.body ?: throw ApiException(r.code, "下载失败：响应为空")
+                val total = body.contentLength()
+                dest.parentFile?.mkdirs()
+                var done = 0L
+                body.byteStream().use { input ->
+                    dest.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            onProgress(done, total)
+                        }
+                    }
+                }
+                done
+            }
+        }
+
     inline fun <reified T> unwrap(text: String): T {
         val env = json.decodeFromString<Envelope<T>>(text)
         if (!env.ok) throw ApiException(200, env.error ?: "操作失败")

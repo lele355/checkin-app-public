@@ -78,6 +78,7 @@ import cn.anlele.checkin.ui.screens.ExportScreen
 import cn.anlele.checkin.ui.screens.GamesScreen
 import cn.anlele.checkin.ui.screens.HabitsScreen
 import cn.anlele.checkin.ui.screens.HealthScreen
+import cn.anlele.checkin.ui.screens.PracticeScreen
 import cn.anlele.checkin.ui.screens.LoveNotesScreen
 import cn.anlele.checkin.ui.screens.MoodScreen
 import cn.anlele.checkin.ui.screens.PoopScreen
@@ -433,6 +434,7 @@ private fun ScreenHost(
         "stats" -> StatsScreen(vm)
         "calc" -> CalculatorScreen(vm)
         "health" -> HealthScreen(vm)
+        "practice" -> PracticeScreen(vm, setModuleBack = setModuleBack)
         "anniversary" -> AnniversaryScreen(vm)
         "board" -> BoardScreen(vm)
         "games" -> GamesScreen(vm, setModuleBack = setModuleBack)
