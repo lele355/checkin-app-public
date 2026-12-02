@@ -82,11 +82,34 @@ object AppIcons {
         "clock" to "M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z M12 6v6l4 2",
     )
 
+    /**
+     * 语义别名：界面上按「用途」取名（月度、概览、趋势…），这里翻译成真实图形。
+     * 以前这些名字直接查 raw 查不到 —— `get` 会返回一条空 path 的 ImageVector，
+     * Icon 仍然画出 14dp 的占位，于是切换条里文字被挤偏、左侧留出一块空，
+     * 看着就像「少了个图标」（2026-12-02 站主截图反馈）。补上别名后原地生效。
+     */
+    private val alias: Map<String, String> = mapOf(
+        "month" to "calendar",
+        "overview" to "grid",
+        "trend" to "chart",
+        "dist" to "pie-chart",
+        "simple" to "calculator",
+        "science" to "spark",
+        "matrix" to "grid",
+    )
+
     private val cache = HashMap<String, ImageVector>()
 
+    private fun path(name: String): String =
+        raw[name] ?: alias[name]?.let { raw[it] } ?: ""
+
     operator fun get(name: String): ImageVector = cache.getOrPut(name) {
-        build(name, raw[name] ?: "")
+        build(name, path(name))
     }
+
+    /** 有图（含别名）才给，没有就是 null —— 调用方据此决定要不要留图标位 */
+    fun getOrNull(name: String): ImageVector? =
+        if (raw.containsKey(name) || alias.containsKey(name)) get(name) else null
 
     private fun build(name: String, data: String): ImageVector =
         ImageVector.Builder(

@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,8 +46,35 @@ import cn.anlele.checkin.util.Dates
 import kotlinx.coroutines.launch
 
 /**
+ * MCP 端点的公开地址 —— 从 App 的接口基址推出来，换域名只改 build.gradle 一处。
+ * （测试包走 10.0.2.2 时这段提示词也自动跟着指过去，不会给出一份连不上的配置）
+ */
+private val MCP_URL: String =
+    cn.anlele.checkin.BuildConfig.API_BASE.removeSuffix("/api/v1").trimEnd('/') + "/api/mcp"
+
+/**
+ * 给 AI 助手的一整段接入配置。
+ *
+ * 站主的要求是「密钥导出时连着怎么用一起给」：用户拿到 cka1_… 之后不用再翻文档，
+ * 把这段整段粘进 Claude / Cherry Studio / Cursor 的对话框，对方就能自己配好并开始调用。
+ * 所以除了地址和鉴权，还要交代「这是什么数据」和「第一步先 tools/list」。
+ */
+private fun mcpGuide(key: String): String = buildString {
+    appendLine("帮我接入「Checkin 生活管理站」的 MCP 服务（Streamable HTTP）。")
+    appendLine()
+    appendLine("地址：$MCP_URL")
+    appendLine("认证：请求头 Authorization: Bearer $key")
+    appendLine()
+    appendLine("这是我自己的个人生活数据库：日程、备忘、习惯打卡、记账、课表、纪念日、心情、健康等。")
+    appendLine("接好后先调用 tools/list 看看有哪些工具，再按需要查询或写入。")
+    appendLine()
+    appendLine("如果客户端要求 JSON 配置，用这段：")
+    append("""{"mcpServers":{"checkin":{"type":"http","url":"$MCP_URL","headers":{"Authorization":"Bearer $key"}}}}""")
+}
+
+/**
  * API 密钥管理弹层 —— 与网页「个人主页 → API 密钥」同一套规则（2026-11-27，红线 0.1 双端一致）：
- * 生成（命名 / 读写 / 数据范围勾选，敏感域单独分组）→ 明文一次性展示 → 吊销。
+ * 生成（命名 / 读写 / 数据范围勾选，敏感域单独分组）→ 明文 + 接入配置一次性展示 → 吊销。
  * 明文只在生成那一刻存在，之后再无处可查。
  */
 @Composable
@@ -140,12 +170,35 @@ fun ApiKeySheet(
                     .background(p.card, chipShape())
                     .padding(12.dp),
             )
-            Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+
+            // ---------- 接入配置：整段可读、可一键复制 ----------
+            // 只给一串 cka1_… 用户还得去翻文档才知道往哪填；这里把「地址 + 鉴权 + JSON」写成
+            // 一段能直接发给 AI 的话，复制完粘过去就接上了（2026-12-02）。
+            Spacer(Modifier.height(13.dp))
+            Text("接入配置", fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                mcpGuide(fresh.key),
+                fontSize = 10.5.sp, color = p.textSub, fontFamily = FontFamily.Monospace,
+                lineHeight = 16.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 176.dp)
+                    .verticalScroll(rememberScrollState())
+                    .background(p.cardSoft, chipShape())
+                    .padding(11.dp),
+            )
+
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
                 SecondaryButton("关闭", Modifier.weight(1f)) { onClose() }
-                PrimaryButton("复制", Modifier.weight(1f)) {
+                SecondaryButton("复制 Key", Modifier.weight(1f)) {
                     clipboard.setText(AnnotatedString(fresh.key))
                     toast("已复制")
+                }
+                PrimaryButton("复制给 AI", Modifier.weight(1.3f)) {
+                    clipboard.setText(AnnotatedString(mcpGuide(fresh.key)))
+                    toast("整段配置已复制，粘给 AI 就能接上")
                 }
             }
             Spacer(Modifier.height(8.dp))

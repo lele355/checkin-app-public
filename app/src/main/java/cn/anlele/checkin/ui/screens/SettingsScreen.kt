@@ -80,6 +80,7 @@ fun SettingsScreen(
 
     var permGranted by remember { mutableStateOf(NotifyHelper.hasPermission(ctx)) }
     var autoCheck by remember { mutableStateOf(vm.autoUpdateCheck) }
+    var keysEdit by remember { mutableStateOf(false) }
 
     // 从系统设置页返回后要重新读一遍权限（用户可能刚在里面打开）
     val permLauncher = rememberLauncherForActivityResult(
@@ -165,6 +166,9 @@ fun SettingsScreen(
                 Column {
                     GroupHead("数据")
                     SetRow("download", "导出数据") { onExport() }
+                    // API 密钥放这里而不是只藏在「我的」：设置是「我要改点什么」时的第一落点，
+                    // 而密钥属于典型的低频、找起来又急的开关（2026-12-02 站主要求补入口）
+                    SetRow("key", "API 密钥", trailing = "MCP / 外部集成") { keysEdit = true }
                 }
             }
         }
@@ -210,6 +214,14 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    // 与「我的 → API 密钥」同一个弹层：规则、范围、明文展示完全一致
+    if (keysEdit) {
+        ApiKeySheet(
+            onClose = { keysEdit = false },
+            toast = { vm.toast(it) },
+        )
     }
 }
 

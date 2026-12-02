@@ -113,6 +113,28 @@ private const val MAX_CATEGORY_LEN = 8
 private val OUT_RED = Color(0xFFC0392B)
 private val IN_GREEN = Color(0xFF0F6E56)
 
+/** 支出分类模块的三种看法：条形 / 饼图 / 日均 */
+private const val CAT_BAR = "bar"
+private const val CAT_PIE = "pie"
+private const val CAT_DAY = "day"
+
+/**
+ * 日均的分母：范围模式按范围天数；当月按「已经过去的天数」（今天几号）；
+ * 历史月按整月天数；未来月记 1 天（还没开始花，别让除法炸掉，也别显示成 0 天）。
+ */
+private fun avgDays(ym: String, from: String, to: String): Int {
+    if (from.isNotBlank() && to.isNotBlank())
+        return (Dates.daysBetween(from, to) + 1).coerceAtLeast(1)
+    val (first, last) = Dates.monthBounds(ym)
+    val total = (Dates.daysBetween(first, last) + 1).coerceAtLeast(1)
+    val now = Dates.thisMonth()
+    return when {
+        ym == now -> Dates.dayOfMonth(Dates.today()).coerceIn(1, total)
+        ym > now -> 1                 // yyyy-MM 字符串比较等价于年月比较
+        else -> total
+    }
+}
+
 /**
  * 记账 —— 与网页手机端一致：
  * 页头（月份翻页 + 列表/月度 + 记一笔）→ 支出/收入/结余 三栏 → 支出分类条（带金额与占比）
@@ -158,11 +180,17 @@ fun ExpensesScreen(vm: AppVm) {
     // 筛选跟着「分类名」走而不是下标：换月之后这个分类可能没支出，那也是「该分类本月为 0」的合理展示。
     var catFilter by remember { mutableStateOf<String?>(null) }
 
-    // ---------- 支出分类模块的展示偏好（条形/饼图、折叠），存本地、跨启动记忆 ----------
+    // ---------- 支出分类模块的展示偏好（条形/饼图/日均、折叠），存本地、跨启动记忆 ----------
     // 和 Dashboard 的 notify_prefs 同一档语义：这是「这台手机怎么看」，不是账号数据。
     val appCtx = LocalContext.current
     val uiPrefs = remember(appCtx) { appCtx.getSharedPreferences("expense_ui", android.content.Context.MODE_PRIVATE) }
-    var catPie by remember { mutableStateOf(uiPrefs.getBoolean("cat_pie", false)) }
+    // 老版本只存了 cat_pie（布尔），升级后第一次进来把它翻译成三态里的「饼图」
+    var catMode by remember {
+        mutableStateOf(
+            uiPrefs.getString("cat_view", null)
+                ?: if (uiPrefs.getBoolean("cat_pie", false)) CAT_PIE else CAT_BAR
+        )
+    }
     var catCollapsed by remember { mutableStateOf(uiPrefs.getBoolean("cat_collapsed", false)) }
 
     suspend fun load() {
@@ -371,16 +399,19 @@ fun ExpensesScreen(vm: AppVm) {
                 }
             }
 
-            // ---------- 分类模块：点分类只看这一类 / 条形↔饼图 / 可折叠 ----------
+            // ---------- 分类模块：点分类只看这一类 / 条形·饼图·日均 / 可折叠 ----------
             val cats = d.summary.byCategory
             if (cats.isNotEmpty() || catFilter != null) {
+                // 日均的分母跟着当前看的这段日子走（范围模式=范围天数，月份=已过/整月天数）
+                val days = avgDays(ym, rangeFrom, rangeTo)
                 item {
                     StaggerIn(1) {
                         CategoryModule(
                             cats = cats,
                             filter = catFilter,
-                            pie = catPie,
+                            mode = catMode,
                             collapsed = catCollapsed,
+                            days = days,
                             onFilter = { target ->
                                 catFilter = target
                                 // 换筛选范围 = 换一批行，多选与展开一起收掉
@@ -389,9 +420,9 @@ fun ExpensesScreen(vm: AppVm) {
                                 pickTarget = null
                                 openGroups = emptySet()
                             },
-                            onPie = {
-                                catPie = it
-                                uiPrefs.edit { putBoolean("cat_pie", it) }
+                            onMode = {
+                                catMode = it
+                                uiPrefs.edit { putString("cat_view", it) }
                             },
                             onCollapsed = {
                                 catCollapsed = it
@@ -901,17 +932,21 @@ private fun SearchToggleBtn(open: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * 支出分类模块：点分类 = 整页只看这一类（一键恢复）、条形/饼图切换、折叠记忆。
- * 点选和折叠都带展开/收起动画；饼图的扇区也按分类顺序渐次转出来。
+ * 支出分类模块：点分类 = 整页只看这一类（一键恢复）、条形/饼图/日均三选一、折叠记忆。
+ * 点选和切换都带过渡动画；饼图的扇区也按分类顺序渐次转出来。
+ *
+ * 日均是第三种看法：总支出摊到每天多少、每个分类自己摊到每天多少 ——
+ * 看「哪一类在悄悄吃钱」比看总额更直观，分母 [days] 由调用方按当前口径算好传进来。
  */
 @Composable
 private fun CategoryModule(
     cats: List<CategorySumDto>,
     filter: String?,
-    pie: Boolean,
+    mode: String,
     collapsed: Boolean,
+    days: Int,
     onFilter: (String?) -> Unit,
-    onPie: (Boolean) -> Unit,
+    onMode: (String) -> Unit,
     onCollapsed: (Boolean) -> Unit,
 ) {
     val p = palette
@@ -920,10 +955,12 @@ private fun CategoryModule(
 
     AppCard(Modifier.fillMaxWidth(), PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Column {
-            // 头行：标题 +（筛选态的恢复按钮）+ 条形/饼图 + 折叠箭头
+            // 头行：标题 +（筛选态的恢复按钮）+ 条形/饼图/日均 + 折叠箭头
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (filter == null) "支出分类" else "支出分类 · $filter",
+                    // 筛选态标题带上分类名，但不再重复「支出分类」四个字 ——
+                    // 头行右侧多了三格切换条，长标题会把「查看全部」挤到看不见（2026-12-02）
+                    if (filter == null) "支出分类" else "分类 · $filter",
                     fontSize = 13.5.sp, color = p.text, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -932,7 +969,7 @@ private fun CategoryModule(
                     TinyAction("查看全部", "rotate-ccw") { onFilter(null) }
                     Spacer(Modifier.width(2.dp))
                 }
-                // 条形 / 饼图 切换
+                // 条形 / 饼图 / 日均：三格文字切换（图标只有两枚，第三种硬塞图标反而看不懂）
                 Row(
                     Modifier
                         .clip(chipShape())
@@ -941,19 +978,22 @@ private fun CategoryModule(
                         .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    listOf(false to "chart", true to "pie-chart").forEach { (isPie, icon) ->
-                        val on = pie == isPie
+                    listOf(CAT_BAR to "条形", CAT_PIE to "饼图", CAT_DAY to "日均").forEach { (m, label) ->
+                        val on = mode == m
                         Box(
                             Modifier
-                                .size(22.dp)
+                                .height(22.dp)
                                 .clip(RoundedCornerShape(maxOf(p.radiusChip - 6.dp, 2.dp)))
                                 .background(if (on) p.accent else Color.Transparent)
-                                .clickable { onPie(isPie) },
+                                .clickable { onMode(m) }
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                AppIcons[icon], if (isPie) "饼状视图" else "条形视图",
-                                Modifier.size(12.dp), tint = if (on) p.onAccent else p.textSub,
+                            Text(
+                                label,
+                                fontSize = 10.sp,
+                                color = if (on) p.onAccent else p.textSub,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -988,15 +1028,22 @@ private fun CategoryModule(
                         Text("「$filter」本月没有支出", fontSize = 12.sp, color = p.textWeak)
                     } else {
                         // 筛选/切视图时内容整片交叉过渡（子集从参数 f 算，退出中的旧帧才保持原样）
-                        Crossfade(targetState = filter to pie, animationSpec = tween(240), label = "cat-body") { (f, isPie) ->
+                        Crossfade(targetState = filter to mode, animationSpec = tween(240), label = "cat-body") { (f, m) ->
                             val part = if (f == null) cats else cats.filter { it.name == f }
-                            if (isPie) {
-                                CategoryPie(
+                            when (m) {
+                                CAT_PIE -> CategoryPie(
                                     cats = part, total = total, highlight = f,
                                     onPick = { name -> onFilter(if (f == name) null else name) },
                                 )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
+
+                                CAT_DAY -> CategoryDaily(
+                                    cats = part,
+                                    days = days,
+                                    filterActive = f != null,
+                                    onPick = { name -> onFilter(if (f == name) null else name) },
+                                )
+
+                                else -> Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
                                     part.forEach { c ->
                                         // 点分类 = 只看这一类；再点一下 = 恢复全部（和「查看全部」双保险）
                                         val pct = (c.amount / total * 100).toInt()
@@ -1022,6 +1069,83 @@ private fun CategoryModule(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 日均视图：总支出摊到「每天多少钱」+ 每个分类自己的日均。
+ *
+ * 分母 [days] 由调用方按当前口径算好（范围天数 / 当月已过天数 / 历史月整月天数），
+ * 这样「12 月才过 2 天」时不会拿 31 天去做除法，数字才跟人的直觉对得上。
+ * 条长按「最费钱的那一类」归一，比金额绝对长度更容易看出差距。
+ */
+@Composable
+private fun CategoryDaily(
+    cats: List<CategorySumDto>,
+    days: Int,
+    filterActive: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val p = palette
+    val safeDays = days.coerceAtLeast(1)
+    val sum = cats.sumOf { it.amount }
+    val maxAmount = (cats.maxOfOrNull { it.amount } ?: 0.0).coerceAtLeast(0.01)
+
+    Column {
+        // 总额行：金额大、单位小；右侧用「共几天 + 合计」把口径交代清楚
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (filterActive) "这一类日均" else "总支出日均",
+                    fontSize = 11.sp, color = p.textWeak,
+                )
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        "¥", fontSize = 13.sp, color = OUT_RED,
+                        modifier = Modifier.padding(bottom = 3.dp),
+                    )
+                    Text(
+                        Dates.money(sum / safeDays),
+                        fontSize = 26.sp, color = OUT_RED, fontWeight = FontWeight.SemiBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        " / 天", fontSize = 11.sp, color = p.textWeak,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("共 $safeDays 天", fontSize = 11.sp, color = p.textSub)
+                Text("合计 ¥${Dates.money(sum)}", fontSize = 10.5.sp, color = p.textWeak)
+            }
+        }
+        Spacer(Modifier.height(13.dp))
+
+        // 单项日均：点一个分类 = 只看这一类（和条形/饼图里的点选同义）
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            cats.forEach { c ->
+                Column(
+                    Modifier
+                        .clip(chipShape())
+                        .clickable { onPick(c.name) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            c.name, fontSize = 12.5.sp, color = p.text,
+                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "¥${Dates.money(c.amount / safeDays)}/天",
+                            fontSize = 11.5.sp, color = p.textSub,
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    GrowBar((c.amount / maxAmount).toFloat())
                 }
             }
         }

@@ -154,6 +154,9 @@ fun ViewSwitch(
     ) {
         options.forEach { (icon, label) ->
             val on = label == selected
+            // 图标名对不上就整块不画（连 14dp 占位一起省掉）：
+            // 以前空 ImageVector 照样占位，文字被推到右边、左边空一格，像缺了个按钮
+            val glyph = AppIcons.getOrNull(icon)
             Row(
                 (if (fullWidth) Modifier.weight(1f) else Modifier.widthIn(min = 72.dp))
                     .clip(RoundedCornerShape(maxOf(p.radiusField - 4.dp, 2.dp)))
@@ -163,11 +166,13 @@ fun ViewSwitch(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    AppIcons[icon], null, Modifier.size(14.dp),
-                    tint = if (on) p.onAccent else p.textSub,
-                )
-                Spacer(Modifier.width(4.dp))
+                if (glyph != null) {
+                    Icon(
+                        glyph, null, Modifier.size(14.dp),
+                        tint = if (on) p.onAccent else p.textSub,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
                 Text(
                     label,
                     fontSize = 12.5.sp,
