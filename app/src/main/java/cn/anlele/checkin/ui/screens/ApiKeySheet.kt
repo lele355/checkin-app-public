@@ -1,18 +1,24 @@
 package cn.anlele.checkin.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +29,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -36,14 +45,28 @@ import cn.anlele.checkin.data.ApiKeysWrap
 import cn.anlele.checkin.data.Repo
 import cn.anlele.checkin.ui.components.AppField
 import cn.anlele.checkin.ui.components.EditSheet
-import cn.anlele.checkin.ui.components.GroupHead
 import cn.anlele.checkin.ui.components.PrimaryButton
 import cn.anlele.checkin.ui.components.SecondaryButton
 import cn.anlele.checkin.ui.components.SheetDelete
+import cn.anlele.checkin.ui.icons.AppIcons
 import cn.anlele.checkin.ui.theme.chipShape
 import cn.anlele.checkin.ui.theme.palette
 import cn.anlele.checkin.util.Dates
 import kotlinx.coroutines.launch
+
+/**
+ * API 密钥管理弹层 —— 与网页「个人主页 → API 密钥」同一套规则（2026-11-27，红线 0.1 双端一致）。
+ *
+ * 三步分层（2026-12-02 重排，站主反馈旧版「布局和操作逻辑都很差」）：
+ *   列表（已生成的 Key）→ 新建（命名 / 读写 / 范围）→ 生成成功（明文 + 接入配置，一次性）。
+ * 每一步只做一件事：以前列表、表单、结果堆在一条长滚动里，找按钮要滚半天，
+ * 生成完还被卡在结果页回不去。现在标题随步骤换、返回箭头回到上一步，
+ * 明文只在「生成成功」这一步存在，离开即丢。
+ */
+
+private const val STEP_LIST = 0
+private const val STEP_FORM = 1
+private const val STEP_DONE = 2
 
 /**
  * MCP 端点的公开地址 —— 从 App 的接口基址推出来，换域名只改 build.gradle 一处。
@@ -72,20 +95,15 @@ private fun mcpGuide(key: String): String = buildString {
     append("""{"mcpServers":{"checkin":{"type":"http","url":"$MCP_URL","headers":{"Authorization":"Bearer $key"}}}}""")
 }
 
-/**
- * API 密钥管理弹层 —— 与网页「个人主页 → API 密钥」同一套规则（2026-11-27，红线 0.1 双端一致）：
- * 生成（命名 / 读写 / 数据范围勾选，敏感域单独分组）→ 明文 + 接入配置一次性展示 → 吊销。
- * 明文只在生成那一刻存在，之后再无处可查。
- */
 @Composable
 fun ApiKeySheet(
     onClose: () -> Unit,
     toast: (String) -> Unit,
 ) {
-    val p = palette
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
+    var step by remember { mutableStateOf(STEP_LIST) }
     var wrap by remember { mutableStateOf<ApiKeysWrap?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
@@ -109,206 +127,341 @@ fun ApiKeySheet(
 
     LaunchedEffect(Unit) { reload() }
 
+    /** 生成：校验 → 提交 → 进「生成成功」（明文只在那一步显示） */
+    fun submit() {
+        error = when {
+            name.isBlank() -> "给这枚 Key 起个名字吧"
+            !adminKey && picked.isEmpty() -> "至少勾选一项数据范围"
+            else -> null
+        }
+        if (error != null) return
+        saving = true
+        scope.launch {
+            try {
+                freshKey = Repo.createApiKey(
+                    ApiKeyCreateReq(
+                        name = name.trim(),
+                        access = if (readWrite || adminKey) "readwrite" else "read",
+                        modules = picked.toList(),
+                        isAdmin = adminKey,
+                    )
+                )
+                step = STEP_DONE
+                toast("Key 已生成，明文只显示这一次")
+            } catch (e: ApiException) {
+                error = e.message
+            } catch (e: Exception) {
+                error = "生成失败"
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     EditSheet(
-        title = "API 密钥",
+        title = when (step) {
+            STEP_FORM -> "新建 Key"
+            STEP_DONE -> "生成成功"
+            else -> "API 密钥"
+        },
         onClose = onClose,
-        saving = saving,
+        // 表单里能退回列表；「生成成功」不给返回 —— 明文只显示一次，退回去就再也看不到
+        onBack = if (step == STEP_FORM) {
+            { step = STEP_LIST; error = null }
+        } else null,
+        onSave = if (step == STEP_FORM) ::submit else null,
         saveText = "生成",
-        onSave = if (freshKey == null) {
-            {
-                error = when {
-                    name.isBlank() -> "给这枚 Key 起个名字吧"
-                    !adminKey && picked.isEmpty() -> "至少勾选一项数据范围"
-                    else -> null
-                }
-                if (error == null) {
-                    saving = true
+        saving = saving,
+    ) {
+        when (step) {
+            STEP_DONE -> KeyDone(
+                fresh = freshKey,
+                clipboard = clipboard,
+                toast = toast,
+                onAgain = {
+                    freshKey = null
+                    name = ""
+                    error = null
+                    step = STEP_FORM
+                },
+                onDone = onClose,
+            )
+
+            STEP_FORM -> KeyForm(
+                wrap = wrap,
+                name = name,
+                onName = { name = it; error = null },
+                readWrite = readWrite,
+                adminKey = adminKey,
+                picked = picked,
+                error = error,
+                onAccess = { rw, admin -> readWrite = rw; adminKey = admin },
+                onToggle = { code ->
+                    picked = if (picked.contains(code)) picked - code else picked + code
+                    error = null
+                },
+            )
+
+            else -> KeyList(
+                wrap = wrap,
+                loadError = loadError,
+                onCreate = { step = STEP_FORM },
+                onRetry = { scope.launch { reload() } },
+                onRevoke = { id ->
                     scope.launch {
                         try {
-                            freshKey = Repo.createApiKey(
-                                ApiKeyCreateReq(
-                                    name = name.trim(),
-                                    access = if (readWrite || adminKey) "readwrite" else "read",
-                                    modules = picked.toList(),
-                                    isAdmin = adminKey,
-                                )
-                            )
-                            toast("Key 已生成，明文只显示这一次")
-                            name = ""
-                            error = null
-                        } catch (e: ApiException) {
-                            error = e.message
+                            Repo.revokeApiKey(id)
+                            toast("已吊销")
+                            reload()
                         } catch (e: Exception) {
-                            error = "生成失败"
-                        } finally {
-                            saving = false
+                            toast("吊销失败")
                         }
                     }
-                }
-            }
-        } else null,
-    ) {
-        val fresh = freshKey
-        if (fresh != null) {
-            // ---------- 明文一次性展示（关掉就再也看不到） ----------
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "仅显示一次",
-                    fontSize = 10.5.sp, color = p.accent,
-                    modifier = Modifier.background(p.accentSoft, chipShape())
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(fresh.name, fontSize = 13.sp, color = p.text, fontWeight = FontWeight.SemiBold)
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                fresh.key,
-                fontSize = 12.sp, color = p.text, fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(p.card, chipShape())
-                    .padding(12.dp),
+                },
             )
-
-            // ---------- 接入配置：整段可读、可一键复制 ----------
-            // 只给一串 cka1_… 用户还得去翻文档才知道往哪填；这里把「地址 + 鉴权 + JSON」写成
-            // 一段能直接发给 AI 的话，复制完粘过去就接上了（2026-12-02）。
-            Spacer(Modifier.height(13.dp))
-            Text("接入配置", fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                mcpGuide(fresh.key),
-                fontSize = 10.5.sp, color = p.textSub, fontFamily = FontFamily.Monospace,
-                lineHeight = 16.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 176.dp)
-                    .verticalScroll(rememberScrollState())
-                    .background(p.cardSoft, chipShape())
-                    .padding(11.dp),
-            )
-
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)) {
-                SecondaryButton("关闭", Modifier.weight(1f)) { onClose() }
-                SecondaryButton("复制 Key", Modifier.weight(1f)) {
-                    clipboard.setText(AnnotatedString(fresh.key))
-                    toast("已复制")
-                }
-                PrimaryButton("复制给 AI", Modifier.weight(1.3f)) {
-                    clipboard.setText(AnnotatedString(mcpGuide(fresh.key)))
-                    toast("整段配置已复制，粘给 AI 就能接上")
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            return@EditSheet
-        }
-
-        loadError?.let {
-            Text(it, fontSize = 12.sp, color = p.textWeak, modifier = Modifier.padding(bottom = 8.dp))
-        }
-
-        // ---------- 已有 Key 列表 ----------
-        val items = wrap?.items.orEmpty()
-        if (items.isNotEmpty()) {
-            items.forEach { k ->
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(k.name, fontSize = 13.5.sp, color = p.text, fontWeight = FontWeight.Medium)
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                when {
-                                    k.revoked -> "已吊销"
-                                    k.isAdmin -> "管理员"
-                                    k.access == "readwrite" -> "读写"
-                                    else -> "只读"
-                                },
-                                fontSize = 10.5.sp,
-                                color = if (k.revoked) p.textWeak else p.accent,
-                                modifier = Modifier.background(
-                                    if (k.revoked) p.card else p.accentSoft, chipShape(),
-                                ).padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                        Text(
-                            if (k.isAdmin) "全量数据" else k.moduleLabels.joinToString("、"),
-                            fontSize = 11.sp, color = p.textWeak, maxLines = 2,
-                        )
-                        Text(
-                            if (k.lastUsedAt.isNotBlank()) "用过 ${Dates.fmt(k.lastUsedAt, "MM-dd HH:mm")}"
-                            else "${Dates.fmt(k.createdAt, "MM-dd")} 建",
-                            fontSize = 10.5.sp, color = p.textWeak,
-                        )
-                    }
-                    if (!k.revoked) {
-                        SheetDelete {
-                            scope.launch {
-                                try {
-                                    Repo.revokeApiKey(k.id)
-                                    toast("已吊销")
-                                    reload()
-                                } catch (e: Exception) {
-                                    toast("吊销失败")
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-            GroupHead("生成新 Key")
-            Spacer(Modifier.height(4.dp))
-        }
-
-        // ---------- 生成表单 ----------
-        error?.let {
-            Text(it, fontSize = 12.sp, color = androidx.compose.ui.graphics.Color(0xFFD93025), modifier = Modifier.padding(bottom = 8.dp))
-        }
-        AppField("名称", name, { name = it; error = null }, placeholder = "如：小爱同学")
-        Spacer(Modifier.height(11.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            ChipToggle("只读", !readWrite && !adminKey) { readWrite = false; adminKey = false }
-            Spacer(Modifier.width(8.dp))
-            ChipToggle("读写", readWrite && !adminKey) { readWrite = true; adminKey = false }
-            if (wrap?.canAdmin == true) {
-                Spacer(Modifier.width(8.dp))
-                ChipToggle("管理员全数据", adminKey) {
-                    adminKey = !adminKey
-                    if (adminKey) readWrite = true
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-
-        wrap?.scopeGroups.orEmpty().forEach { g ->
-            Text(g.label, fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.height(4.dp))
-            g.perms.forEach { perm ->
-                val checked = picked.contains(perm.code) || adminKey
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !adminKey) {
-                            picked = if (picked.contains(perm.code)) picked - perm.code else picked + perm.code
-                        }
-                        .padding(vertical = 1.dp),
-                ) {
-                    Checkbox(
-                        checked = checked,
-                        onCheckedChange = null,
-                        enabled = !adminKey,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                    Text(perm.label, fontSize = 13.sp, color = p.text)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
         }
     }
 }
+
+// ==================== 列表：已生成的 Key ====================
+
+@Composable
+private fun KeyList(
+    wrap: ApiKeysWrap?,
+    loadError: String?,
+    onCreate: () -> Unit,
+    onRetry: () -> Unit,
+    onRevoke: (Int) -> Unit,
+) {
+    val p = palette
+    // 只留还活着的：吊销过的 Key 界面上不留「已吊销」占位 —— 站主 2026-12-02 明确要求，
+    // 吊销即从列表消失（库里仍记着 revoked，防已流出的 Key 被复用）
+    val items = wrap?.items.orEmpty()
+        .filter { !it.revoked }
+        .sortedByDescending { it.createdAt }
+
+    if (loadError != null) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(loadError, fontSize = 12.sp, color = p.textWeak, modifier = Modifier.weight(1f))
+            SecondaryButton("重试") { onRetry() }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+
+    if (items.isEmpty() && loadError == null) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("还没有生成过 Key", fontSize = 12.sp, color = p.textWeak)
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+
+    items.forEach { k ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        k.name, fontSize = 13.5.sp,
+                        color = p.text, fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when {
+                            k.isAdmin -> "管理员"
+                            k.access == "readwrite" -> "读写"
+                            else -> "只读"
+                        },
+                        fontSize = 10.5.sp,
+                        color = p.accent,
+                        modifier = Modifier.background(p.accentSoft, chipShape())
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                Text(
+                    if (k.isAdmin) "全量数据" else k.moduleLabels.joinToString("、"),
+                    fontSize = 11.sp, color = p.textWeak, maxLines = 2,
+                )
+                Text(
+                    if (k.lastUsedAt.isNotBlank()) "用过 ${Dates.fmt(k.lastUsedAt, "MM-dd HH:mm")}"
+                    else "${Dates.fmt(k.createdAt, "MM-dd")} 建",
+                    fontSize = 10.5.sp, color = p.textWeak,
+                )
+            }
+            SheetDelete(
+                label = "吊销",
+                confirmText = "确认吊销",
+                icon = "x",
+                onClick = { onRevoke(k.id) },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+
+    PrimaryButton("新建 Key", Modifier.fillMaxWidth(), icon = "plus") { onCreate() }
+}
+
+// ==================== 新建：命名 / 权限 / 数据范围 ====================
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun KeyForm(
+    wrap: ApiKeysWrap?,
+    name: String,
+    onName: (String) -> Unit,
+    readWrite: Boolean,
+    adminKey: Boolean,
+    picked: Set<String>,
+    error: String?,
+    onAccess: (readWrite: Boolean, admin: Boolean) -> Unit,
+    onToggle: (String) -> Unit,
+) {
+    val p = palette
+
+    if (error != null) {
+        Text(error, fontSize = 12.sp, color = Color(0xFFD93025), modifier = Modifier.padding(bottom = 8.dp))
+    }
+
+    AppField("名称", name, onName, placeholder = "如：小爱同学")
+    Spacer(Modifier.height(11.dp))
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ChipToggle("只读", !readWrite && !adminKey) { onAccess(false, false) }
+        Spacer(Modifier.width(8.dp))
+        ChipToggle("读写", readWrite && !adminKey) { onAccess(true, false) }
+        if (wrap?.canAdmin == true) {
+            Spacer(Modifier.width(8.dp))
+            ChipToggle("管理员全数据", adminKey) { onAccess(true, !adminKey) }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    // 数据范围：按模块分组的芯片多选 —— 旧版一行一个 checkbox，勾一轮要滚好几屏
+    wrap?.scopeGroups.orEmpty().forEach { g ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                g.label,
+                fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "${g.perms.count { picked.contains(it.code) || adminKey }} / ${g.perms.size}",
+                fontSize = 10.5.sp, color = p.textWeak,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            g.perms.forEach { perm ->
+                val checked = picked.contains(perm.code) || adminKey
+                PickChip(perm.label, checked, enabled = !adminKey) { onToggle(perm.code) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+/** 可勾选的小芯片：勾上 = 强调色描边 + 勾图标，比一列 checkbox 紧凑得多 */
+@Composable
+private fun PickChip(label: String, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    val p = palette
+    Row(
+        Modifier
+            .clip(chipShape())
+            .background(if (checked) p.accentSoft else p.card)
+            .border(
+                1.dp,
+                if (checked) p.accent.copy(alpha = .5f) else p.borderStrong.copy(alpha = .25f),
+                chipShape(),
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (checked) {
+            Icon(AppIcons["check-plain"], null, Modifier.size(12.dp), tint = p.accent)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(label, fontSize = 11.5.sp, color = if (checked) p.accent else p.text, maxLines = 1)
+    }
+}
+
+// ==================== 生成成功：明文 + 接入配置（一次性） ====================
+
+@Composable
+private fun KeyDone(
+    fresh: ApiKeyCreated?,
+    clipboard: ClipboardManager,
+    toast: (String) -> Unit,
+    onAgain: () -> Unit,
+    onDone: () -> Unit,
+) {
+    val p = palette
+    val key = fresh?.key ?: ""
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "仅显示一次",
+            fontSize = 10.5.sp, color = p.accent,
+            modifier = Modifier.background(p.accentSoft, chipShape())
+                .padding(horizontal = 7.dp, vertical = 2.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(fresh?.name ?: "", fontSize = 13.sp, color = p.text, fontWeight = FontWeight.SemiBold)
+    }
+    Spacer(Modifier.height(10.dp))
+
+    // 点明文框也能复制（省得再找按钮），但下面两个按钮才是主操作，别把关键动作藏起来
+    Text(
+        key,
+        fontSize = 12.sp, color = p.text, fontFamily = FontFamily.Monospace,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(p.card, chipShape())
+            .clickable {
+                clipboard.setText(AnnotatedString(key))
+                toast("已复制 Key")
+            }
+            .padding(12.dp),
+    )
+    Spacer(Modifier.height(10.dp))
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecondaryButton("复制 Key", Modifier.weight(1f)) {
+            clipboard.setText(AnnotatedString(key))
+            toast("已复制 Key")
+        }
+        PrimaryButton("复制给 AI", Modifier.weight(1.3f)) {
+            clipboard.setText(AnnotatedString(mcpGuide(key)))
+            toast("整段配置已复制，粘给 AI 就能接上")
+        }
+    }
+
+    // 接入配置：整段可读 —— 只给一串 cka1_… 用户还得翻文档才知道往哪填
+    Spacer(Modifier.height(13.dp))
+    Text("接入配置", fontSize = 11.sp, color = p.textWeak, fontWeight = FontWeight.Medium)
+    Spacer(Modifier.height(6.dp))
+    Text(
+        mcpGuide(key),
+        fontSize = 10.5.sp, color = p.textSub, fontFamily = FontFamily.Monospace,
+        lineHeight = 16.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 176.dp)
+            .verticalScroll(rememberScrollState())
+            .background(p.cardSoft, chipShape())
+            .padding(11.dp),
+    )
+
+    Spacer(Modifier.height(16.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SecondaryButton("再生成一枚", Modifier.weight(1f)) { onAgain() }
+        PrimaryButton("完成", Modifier.weight(1f)) { onDone() }
+    }
+}
+
+// ==================== 小件 ====================
 
 /** 小号选择芯片（只读/读写/管理员） */
 @Composable

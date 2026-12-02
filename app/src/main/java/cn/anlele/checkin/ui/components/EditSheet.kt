@@ -1,6 +1,7 @@
 package cn.anlele.checkin.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import cn.anlele.checkin.ui.icons.AppIcons
 import cn.anlele.checkin.ui.theme.LocalPalette
 import cn.anlele.checkin.ui.theme.palette
 import cn.anlele.checkin.ui.theme.popShape
@@ -54,6 +57,8 @@ fun EditSheet(
     saveText: String = "保存",
     saving: Boolean = false,
     destructive: (@Composable () -> Unit)? = null,
+    /** 标题左侧的返回箭头：给了就显示（弹层内的二级步进用，比如「新建」里返回列表） */
+    onBack: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = palette
@@ -80,6 +85,17 @@ fun EditSheet(
                 .navigationBarsPadding(),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                if (onBack != null) {
+                    Icon(
+                        AppIcons["arrow-left"], "返回",
+                        Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onBack),
+                        tint = p.textSub,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = p.text, modifier = Modifier.weight(1f))
                 if (destructive != null) destructive()
             }
@@ -110,7 +126,12 @@ fun EditSheet(
  * 确认放在用户本来就要点的地方。
  */
 @Composable
-fun SheetDelete(onClick: () -> Unit) {
+fun SheetDelete(
+    label: String = "删除",
+    confirmText: String = "确认$label",
+    icon: String = "trash-2",
+    onClick: () -> Unit,
+) {
     var armed by remember { mutableStateOf(false) }
     LaunchedEffect(armed) {
         if (armed) {
@@ -119,8 +140,8 @@ fun SheetDelete(onClick: () -> Unit) {
         }
     }
     TinyAction(
-        text = if (armed) "确认删除" else "删除",
-        icon = "trash-2",
+        text = if (armed) confirmText else label,
+        icon = icon,
         danger = true,
         onClick = { if (armed) onClick() else armed = true },
     )
